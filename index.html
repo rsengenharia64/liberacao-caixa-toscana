@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Painel de acompanhamento financeiro de obra residencial no Gran Park Toscana.">
-<meta name="app-version" content="20261127T133817">
+<meta name="app-version" content="20261224T162519">
 <meta name="theme-color" content="#0f2137">
 <meta name="application-name" content="Obra Toscana">
 <link rel="manifest" href="manifest.webmanifest">
@@ -1105,7 +1105,15 @@
 
   .category-block { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
   .category-block > .category-head { padding: 10px 14px; background: var(--surface-2); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; flex-wrap: wrap; }
-  .category-head .name { font-weight: 700; font-size: 13.5px; }
+  .oc-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 8px; }
+  .oc-filtros > label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin: 0; white-space: nowrap; }
+  .oc-filtros > label select { min-width: 150px; }
+  .oc-tabela td input.cell-input, .oc-tabela td select.cell-input { min-width: 120px; }
+  .oc-tabela td.oc-desc input.cell-input { min-width: 260px; }
+  .oc-tabela td.oc-obs input.cell-input { min-width: 220px; }
+  .category-head .name { font-weight: 700; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 180px; }
+  .category-head .name input { font-weight: 700; font-size: 13.5px; min-width: 160px; width: 100%; max-width: 520px; }
+  td.wrap > input.cell-input { min-width: 170px; }
   .category-head .stats { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--muted); font-family: "IBM Plex Mono", monospace; }
   .category-body { padding: 12px 14px; display: none; }
   .category-block.open .category-body { display: block; }
@@ -1304,6 +1312,7 @@
     <button class="tab-btn" data-tab="detalhamento">Detalhamento FC</button>
     <button class="tab-btn" data-tab="fluxo">Fluxo de Caixa</button>
     <button class="tab-btn" data-tab="pci">Liberação PCI</button>
+    <button class="tab-btn" data-tab="outros-custos">Outros Custos</button>
     <button class="tab-btn" data-tab="controle-caixa">Controle Mensal CAIXA</button>
     <button class="tab-btn" data-tab="relatorios">Relatórios</button>
     <button class="tab-btn" data-tab="mercado">Estudo de Mercado</button>
@@ -1326,6 +1335,7 @@
   <section id="tab-detalhamento" class="tab-panel" hidden=""></section>
   <section id="tab-fluxo" class="tab-panel" hidden=""></section>
   <section id="tab-pci" class="tab-panel" hidden=""></section>
+  <section id="tab-outros-custos" class="tab-panel" hidden=""></section>
   <section id="tab-controle-caixa" class="tab-panel" hidden=""></section>
   <section id="tab-relatorios" class="tab-panel" hidden=""></section>
   <section id="tab-mercado" class="tab-panel" hidden=""></section>
@@ -4921,7 +4931,9 @@ function updateCategoria(id, patch) {
   const cat = STATE.categorias.find((c) => c.id === id); if (!cat) return;
   const rotuloCat = `${cat.numero} · ${cat.nome}`;
   const anota = (campo, antes, depois) => registrarAlteracao('Categoria', rotuloCat, campo, antes, depois);
-  if (patch.nome !== undefined) cat.nome = patch.nome;
+  // Troca de nome também vai para a rastreabilidade: o relatório sai com o
+  // nome novo e tem de haver registro de quando e de que nome veio.
+  if (patch.nome !== undefined) { anota('nome', cat.nome, patch.nome); cat.nome = patch.nome; }
   if (patch.valorOrcado !== undefined) { anota('valor orçado', cat.valorOrcado, Number(patch.valorOrcado)); cat.valorOrcado = Number(patch.valorOrcado); }
   if (patch.observacao !== undefined) cat.observacao = patch.observacao;
   if (patch.verbaCaixa !== undefined) { anota('verba CAIXA', cat.verbaCaixa, Number(patch.verbaCaixa)); cat.verbaCaixa = Number(patch.verbaCaixa); }
@@ -6202,8 +6214,14 @@ function lancamentoQuinzena(b) {
   if (!detalhes.length) { toast('Nenhuma categoria teve o % alterado.', true); return { ok: false }; }
 
   valorGeradoPeriodo = round2(valorGeradoPeriodo);
-  // Cartão sempre pago na 1ª quinzena — na 2ª, o gasto do cartão é sempre zero.
-  const gastoCartao = quinzena === 2 ? 0 : round2(Number(b.gastoCartao) || 0);
+  /* Cartão na 2ª quinzena.
+     -----------------------------------------------------------------------
+     A fatura cai na 1ª quinzena do mês, e é por isso que o campo nasce em
+     zero na 2ª. Mas zerar à força travava o lançamento real: fatura que caiu
+     fora da data, compra avulsa no meio do mês, estorno e desconto de
+     material a abater do que o empreiteiro tem a receber. O campo continua
+     sugerindo zero na 2ª quinzena, e agora aceita o valor digitado. */
+  const gastoCartao = round2(Number(b.gastoCartao) || 0);
   const taxaAdm = Number(STATE.parametros.taxaAdministracaoPercent) || 0;
 
   /* Os valores de PIX são SUGESTÃO, não sentença.
@@ -6621,6 +6639,7 @@ function estadoModeloNovaObra(meta) {
     categorias,
     liberacaoPCI,
     parcelas: [], liberacoesCaixa: [], historicoAvancos: [], consumosRecursoProprio: [],
+    outrosCustos: [],
     fluxoCaixaAjustes: [], auditoria: [], baixas: {}, analise: {},
     comprovantes: { pastas: COMP_PASTAS_INICIAIS.slice(), meta: {} },
     controleMensalCaixa: {}, recebedoresPix: {}, estudoMercado: {}, acessos: [], alteracoes: [],
@@ -7251,7 +7270,7 @@ function renderPainelImportacao() {
    que sai é todo número e toda data de execução. */
 async function zerarLancamentosDaObra() {
   const ok = await confirmDialog(
-    'Zerar os valores desta obra? Saem o orçamento, a verba CAIXA, os avanços, as quinzenas, as liberações e os aportes. Ficam de pé os nomes das categorias, os itens, as etapas do PCI e os comprovantes já enviados. O histórico de versões na nuvem continua guardado, então dá para voltar atrás.',
+    'Zerar os valores desta obra? Saem o orçamento, a verba CAIXA, os avanços, as quinzenas, as liberações, os aportes e os outros custos. Ficam de pé os nomes das categorias, os itens, as etapas do PCI e os comprovantes já enviados. O histórico de versões na nuvem continua guardado, então dá para voltar atrás.',
     { title: 'Zerar lançamentos', okLabel: 'Zerar', danger: true });
   if (!ok) return;
   for (const c of (STATE.categorias || [])) {
@@ -7273,6 +7292,7 @@ async function zerarLancamentosDaObra() {
   STATE.liberacoesCaixa = [];
   STATE.historicoAvancos = [];
   STATE.consumosRecursoProprio = [];
+  STATE.outrosCustos = [];
   STATE.fluxoCaixaAjustes = [];
   STATE.baixas = {};
   for (const k of Object.keys(STATE.parametros || {})) {
@@ -7668,6 +7688,7 @@ function renderAll() {
   renderDetalhamento();
   renderFluxo();
   renderPCI();
+  renderOutrosCustos();
   renderControleCaixa();
   renderRelatorios();
   renderEstudoMercado();
@@ -9782,6 +9803,41 @@ function textInput({ value, onSave, wide = false }) {
   return input;
 }
 
+/* Nome da categoria, editável em toda tela de lançamento.
+   -------------------------------------------------------------------------
+   O nome vinha travado: quem montava uma obra nova a partir do modelo ficava
+   preso aos nomes da obra modelo e só conseguia trocar reimportando a
+   planilha inteira. Agora é o mesmo campo em todas as telas onde se lança,
+   com um ponto único de gravação, e a tela se refaz para o nome novo aparecer
+   junto no cronograma, na medição, na liberação e nos relatórios.
+   Dentro de uma janela aberta o redesenho é adiado: refazer a tela por baixo
+   fecharia a janela no meio do lançamento. */
+function nomeCategoriaInput(c, { wide = true } = {}) {
+  let inp;
+  inp = textInput({
+    value: c.nome,
+    wide,
+    onSave: (v) => {
+      const novo = String(v || '').trim();
+      if (!novo || novo === c.nome) { inp.value = c.nome; return; }
+      updateCategoria(c.id, { nome: novo });
+      VIEW = recompute(STATE);
+      if (inp.closest && inp.closest('.modal-backdrop')) return;
+      renderAll();
+    },
+  });
+  inp.title = 'Nome da categoria. Vale para todas as telas e relatórios desta obra.';
+  return inp;
+}
+
+// Célula de tabela já pronta com o campo do nome.
+function tdNomeCategoria(c) {
+  const cel = document.createElement('td');
+  cel.className = 'wrap';
+  cel.appendChild(nomeCategoriaInput(c));
+  return cel;
+}
+
 function dateInput({ value, onSave }) {
   const input = document.createElement('input');
   input.type = 'date';
@@ -10468,6 +10524,7 @@ const CAPA_GRUPOS = [
       { tab: 'avancos', nome: 'Lançar Avanços', desc: 'Medição da quinzena e correção do % acumulado de cada categoria.' },
       { tab: 'pci', nome: 'Liberação PCI', desc: 'Medições do CAIXA, verba por categoria e quanto ainda há para liberar.' },
       { tab: 'detalhamento', nome: 'Detalhamento FC', desc: 'Itens de cada categoria: material, mão de obra e compras no cartão.' },
+      { tab: 'outros-custos', nome: 'Outros Custos', desc: 'Custos fora do contrato surgidos na execução e o controle do reembolso.' },
       { tab: 'controle-caixa', nome: 'Controle Mensal CAIXA', desc: 'Área do cliente: conferência mês a mês, aberta sem senha.' },
     ],
   },
@@ -10551,6 +10608,11 @@ function capaNumeroDaAba(tab, r) {
   if (tab === 'avancos') {
     const c = (VIEW.categorias || []).filter((x) => (x.percAvancoEfetivo || 0) > 0 && (x.percAvancoEfetivo || 0) < 1).length;
     return c ? `${c} em curso` : '';
+  }
+  if (tab === 'outros-custos') {
+    const oc = ocResumo();
+    if (!oc.qtd) return '';
+    return oc.aReembolsar > 0.004 ? `${moneyCurto(oc.aReembolsar)} a reembolsar` : 'reembolso em dia';
   }
   if (tab === 'analise') {
     try {
@@ -11191,12 +11253,11 @@ function openNovaParcelaModal() {
     vencField.addEventListener('change', () => {
       const p = periodoFromDateStr(vencField.value);
       if (!p) return;
+      cartaoInput.disabled = false;
       if (p.quinzena === 2) {
         cartaoInput.value = '0';
-        cartaoInput.disabled = true;
-        cartaoInput.title = 'Cartão é sempre pago na 1ª quinzena do mês — nunca na 2ª.';
+        cartaoInput.title = 'A fatura do cartão cai na 1ª quinzena, por isso o campo vem zerado. Digite aqui quando houver fatura fora da data, compra avulsa, estorno ou desconto de material a abater.';
       } else {
-        cartaoInput.disabled = false;
         cartaoInput.title = '';
         cartaoInput.value = sugestaoCartaoDoMes(p.mes, p.quinzena);
       }
@@ -11255,7 +11316,7 @@ function renderAvancos() {
   for (const c of VIEW.categorias) {
     const tr = document.createElement('tr');
     tr.appendChild(td(`${c.numero}`));
-    tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+    tr.appendChild(tdNomeCategoria(c));
     tr.appendChild(td(`<span class="num">${money(c.valorOrcado)}</span>`));
 
     const itensTd = document.createElement('td');
@@ -11531,7 +11592,7 @@ function renderCronograma() {
   for (const c of categoriasFiltradas) {
     const tr = document.createElement('tr');
     tr.appendChild(td(`${c.numero}`));
-    tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+    tr.appendChild(tdNomeCategoria(c));
     tr.appendChild(td(c.cronogramaPrevisto ? dateBR(c.cronogramaPrevisto.inicio) : '—'));
     tr.appendChild(td(c.cronogramaPrevisto ? dateBR(c.cronogramaPrevisto.termino) : '—'));
     tr.appendChild(td(`<span class="num">${c.cronogramaPrevisto ? c.cronogramaPrevisto.duracaoDias : '—'}</span>`));
@@ -11752,14 +11813,20 @@ function renderDetalhamento() {
     const head = document.createElement('div');
     head.className = 'category-head';
     head.innerHTML = `
-      <span class="name">${c.numero}. ${esc(c.nome)}</span>
+      <span class="name"><span class="cat-num">${c.numero}.</span></span>
       <span class="stats">
         <span>Orçado: <strong>${money(c.valorOrcado)}</strong></span>
         <span>Realizado: <strong>${money(c.valorRealizadoItens)}</strong></span>
         <span class="badge ${c.percAvancoItens >= 1 ? 'green' : c.percAvancoItens > 0 ? 'accent' : 'gray'}">${pct(c.percAvancoItens)}</span>
       </span>
     `;
-    head.onclick = () => {
+    // O campo do nome vive dentro do cabeçalho, que abre e fecha a categoria:
+    // o clique nele precisa parar aqui, senão digitar fecharia o bloco.
+    const campoNomeCat = nomeCategoriaInput(c);
+    campoNomeCat.addEventListener('click', (e) => e.stopPropagation());
+    head.querySelector('.name').appendChild(campoNomeCat);
+    head.onclick = (e) => {
+      if (e.target.tagName === 'INPUT') return;
       if (OPEN_CATEGORIES.has(c.id)) OPEN_CATEGORIES.delete(c.id); else OPEN_CATEGORIES.add(c.id);
       renderDetalhamento();
     };
@@ -11997,7 +12064,7 @@ function renderLancamentoQuinzenaPanel() {
   for (const c of VIEW.categorias) {
     const tr = document.createElement('tr');
     tr.appendChild(td(`${c.numero}`));
-    tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+    tr.appendChild(tdNomeCategoria(c));
     const pesoCell = document.createElement('td');
     pesoCell.className = 'num';
     pesoCell.textContent = pct(c.peso);
@@ -12119,12 +12186,11 @@ function renderLancamentoQuinzenaPanel() {
   function atualizarSugestaoCartao() {
     const p = quinzenaAtual();
     if (!p) return;
+    cartaoInput.disabled = false;
     if (p.quinzena === 2) {
       cartaoInput.value = '0';
-      cartaoInput.disabled = true;
-      cartaoInput.title = 'Cartão é sempre pago na 1ª quinzena do mês — nunca na 2ª.';
+      cartaoInput.title = 'A fatura do cartão cai na 1ª quinzena, por isso o campo vem zerado. Digite aqui quando houver fatura fora da data, compra avulsa, estorno ou desconto de material a abater.';
     } else {
-      cartaoInput.disabled = false;
       cartaoInput.title = '';
       cartaoInput.value = sugestaoCartaoDoMes(p.mes, p.quinzena);
     }
@@ -12138,7 +12204,7 @@ function renderLancamentoQuinzenaPanel() {
     origemCartao.innerHTML = '';
     if (!p || p.quinzena === 2) {
       origemCartao.className = 'cartao-origem muted';
-      origemCartao.textContent = 'Cartão é sempre cobrado na 1ª quinzena — nesta não entra cartão.';
+      origemCartao.textContent = 'A fatura do cartão é cobrada na 1ª quinzena, então aqui não vem valor do Detalhamento FC. O campo está aberto: digite quando houver fatura fora da data, compra avulsa, estorno ou desconto de material a abater do empreiteiro, e explique na observação.';
       return;
     }
     const itens = itensCartaoDoMes(p.mes, p.quinzena);
@@ -12247,7 +12313,7 @@ function renderLiberacaoPorCategoriaResumo() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${c.numero}</td>
-      <td class="wrap">${esc(c.nome)}</td>
+      <td class="wrap"></td>
       <td class="num">${pct(c.percAvancoEfetivo)}</td>
       <td class="num">${money(c.valorOrcado)}</td>
       <td class="num">${money(c.valorMedido)}</td>
@@ -12256,6 +12322,7 @@ function renderLiberacaoPorCategoriaResumo() {
       <td class="num">${money(c.caixaLiberadoCategoria)}</td>
       <td class="num">${money(c.saldoCaixaCategoria)}</td>
     `;
+    tr.children[1].appendChild(nomeCategoriaInput(c));
     tbody.appendChild(tr);
   }
   const r = VIEW.resumo;
@@ -13042,7 +13109,7 @@ function openNovaLiberacaoCaixaModal() {
     for (const c of cats) {
       const tr = document.createElement('tr');
       tr.appendChild(td(`${c.numero}`));
-      tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+      tr.appendChild(tdNomeCategoria(c));
       tr.appendChild(td(`<span class="num">${money(c.verbaCaixa)}</span>`));
       tr.appendChild(td(`<span class="num muted">${pct(Number(c.percCaixaEfetivo) || 0)}</span>`));
       const tdProj = document.createElement('td');
@@ -13151,7 +13218,7 @@ function renderLiberacaoPorCategoria() {
   for (const c of VIEW.categorias) {
     const tr = document.createElement('tr');
     tr.appendChild(td(`${c.numero}`));
-    tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+    tr.appendChild(tdNomeCategoria(c));
     tr.appendChild(td(numberInput({ value: c.verbaCaixa, onSave: (v) => updateCategoria(c.id, { verbaCaixa: v }) })));
     /* % PROJETADO: o que se pretende medir nesta liberação. Fica guardado na
        medição, não na categoria — por isso muda quando você troca a medição no
@@ -17233,6 +17300,275 @@ function marcarApontamento(id, on) {
   else delete STATE.analise.verificados[id];
   afterMutation();
 }
+/* ==========================================================================
+   OUTROS CUSTOS — custo fora do contrato, reembolsável
+   --------------------------------------------------------------------------
+   Na execução aparece despesa que o contrato não previu: taxa que a prefeitura
+   criou depois, serviço extra pedido na obra, material que faltou, frete,
+   guincho, locação de equipamento. Quem está tocando a obra paga na hora para
+   não parar o serviço, e esse valor volta por reembolso.
+
+   Fica numa conta à parte de propósito: não entra no contrato do empreiteiro,
+   não entra na medição e não mexe no peso de nenhuma categoria. Se entrasse,
+   o avanço da obra passaria a crescer por despesa, não por serviço executado,
+   e a medição do banco deixaria de bater. Aqui o número que interessa é outro:
+   quanto já foi gasto fora do contrato, quanto disso já voltou e quanto ainda
+   está a reembolsar.
+   ========================================================================== */
+const OC_SITUACOES = ['A REEMBOLSAR', 'REEMBOLSADO', 'SEM REEMBOLSO'];
+const OC_PAGADORES = ['RS&E', 'Empreiteiro', 'Cliente', 'Outro'];
+const OC_FILTRO = { situacao: 'todas', pagador: 'todos' };
+
+function ocLista() {
+  STATE.outrosCustos = STATE.outrosCustos || [];
+  return STATE.outrosCustos;
+}
+
+// Nome da disciplina: usa as categorias da obra, para o custo extra nascer
+// amarrado à frente de serviço onde ele aconteceu.
+function ocDisciplinas(atual) {
+  const base = ['(sem disciplina)', ...(STATE.categorias || []).map((c) => c.nome), 'Administrativo', 'Taxas e licenças', 'Outros'];
+  // O valor gravado entra na lista mesmo que a categoria tenha sido renomeada
+  // ou venha de outra obra: senão o select trocaria o lançamento sozinho.
+  if (atual && !base.includes(atual)) base.push(atual);
+  return base;
+}
+
+function ocResumo(lista) {
+  const base = lista || ocLista();
+  const soma = (f) => round2(base.filter(f).reduce((a, x) => a + (Number(x.valor) || 0), 0));
+  const total = soma(() => true);
+  const aReembolsar = soma((x) => x.situacao === 'A REEMBOLSAR');
+  const reembolsado = soma((x) => x.situacao === 'REEMBOLSADO');
+  const semReembolso = soma((x) => x.situacao === 'SEM REEMBOLSO');
+  return { qtd: base.length, total, aReembolsar, reembolsado, semReembolso };
+}
+
+function ocFiltrada() {
+  return ocLista().filter((x) => (OC_FILTRO.situacao === 'todas' || x.situacao === OC_FILTRO.situacao)
+    && (OC_FILTRO.pagador === 'todos' || x.pagador === OC_FILTRO.pagador));
+}
+
+function ocRotulo(x) {
+  return x.descricao || dateBR(x.data) || 'custo sem descrição';
+}
+
+function addOutroCusto(patch = {}) {
+  const novo = {
+    id: newId('ocusto'),
+    data: patch.data || new Date().toISOString().slice(0, 10),
+    descricao: patch.descricao || '',
+    disciplina: patch.disciplina || '(sem disciplina)',
+    pagador: OC_PAGADORES.includes(patch.pagador) ? patch.pagador : 'RS&E',
+    valor: Number(patch.valor) || 0,
+    situacao: OC_SITUACOES.includes(patch.situacao) ? patch.situacao : 'A REEMBOLSAR',
+    // Lançado já como reembolsado e sem data: assume a data do próprio custo,
+    // para não nascer um reembolso sem quando.
+    dataReembolso: patch.dataReembolso || (patch.situacao === 'REEMBOLSADO' ? (patch.data || new Date().toISOString().slice(0, 10)) : ''),
+    comprovante: patch.comprovante || '',
+    obs: patch.obs || '',
+  };
+  ocLista().push(novo);
+  registrarAlteracao('Outros custos', ocRotulo(novo), 'custo lançado', null, novo.valor);
+  afterMutation();
+  return novo.id;
+}
+
+function updateOutroCusto(id, patch) {
+  const x = ocLista().find((o) => o.id === id); if (!x) return;
+  const rot = ocRotulo(x);
+  const anota = (campo, antes, depois) => registrarAlteracao('Outros custos', rot, campo, antes, depois);
+  if (patch.data !== undefined) { anota('data', x.data, patch.data); x.data = patch.data; }
+  if (patch.descricao !== undefined) { anota('descrição', x.descricao, patch.descricao); x.descricao = patch.descricao; }
+  if (patch.disciplina !== undefined) { anota('disciplina', x.disciplina, patch.disciplina); x.disciplina = patch.disciplina; }
+  if (patch.pagador !== undefined) { anota('quem pagou', x.pagador, patch.pagador); x.pagador = patch.pagador; }
+  if (patch.valor !== undefined) { anota('valor', x.valor, Number(patch.valor)); x.valor = Number(patch.valor) || 0; }
+  if (patch.situacao !== undefined) {
+    anota('situação', x.situacao, patch.situacao);
+    x.situacao = OC_SITUACOES.includes(patch.situacao) ? patch.situacao : x.situacao;
+    // Reembolsado sem data fica sem lastro: marca a data de hoje, que depois
+    // pode ser corrigida na própria coluna.
+    if (x.situacao === 'REEMBOLSADO' && !x.dataReembolso) x.dataReembolso = new Date().toISOString().slice(0, 10);
+    if (x.situacao !== 'REEMBOLSADO') x.dataReembolso = '';
+  }
+  if (patch.dataReembolso !== undefined) { anota('data do reembolso', x.dataReembolso, patch.dataReembolso); x.dataReembolso = patch.dataReembolso; }
+  if (patch.comprovante !== undefined) { anota('comprovante', x.comprovante, patch.comprovante); x.comprovante = patch.comprovante; }
+  if (patch.obs !== undefined) x.obs = patch.obs;
+  afterMutation();
+}
+
+async function removeOutroCusto(id) {
+  const x = ocLista().find((o) => o.id === id); if (!x) return;
+  const ok = await confirmDialog(`Excluir o custo "${ocRotulo(x)}" de ${money(x.valor)}?`,
+    { title: 'Excluir custo', okLabel: 'Excluir', danger: true });
+  if (!ok) return;
+  STATE.outrosCustos = ocLista().filter((o) => o.id !== id);
+  registrarAlteracao('Outros custos', ocRotulo(x), 'custo excluído', x.valor, null);
+  afterMutation();
+  VIEW = recompute(STATE);
+  renderAll();
+}
+
+function abrirNovoOutroCusto() {
+  openModal('Novo custo fora do contrato', (body, close) => {
+    body.innerHTML = `
+      <form id="formOCusto" class="form-grid">
+        <label>Data<input type="date" name="data" value="${new Date().toISOString().slice(0, 10)}" required></label>
+        <label>Valor (R$)<input type="number" name="valor" step="0.01" min="0" required></label>
+        <label class="full">Descrição<input type="text" name="descricao" placeholder="ex.: taxa de religação de energia" required></label>
+        <label>Disciplina<select name="disciplina">${ocDisciplinas('').map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}</select></label>
+        <label>Quem pagou<select name="pagador">${OC_PAGADORES.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select></label>
+        <label>Situação<select name="situacao">${OC_SITUACOES.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select></label>
+        <label>Comprovante (arquivo / nº da nota)<input type="text" name="comprovante" placeholder="ex.: nota 4521"></label>
+        <label class="full">Observação<input type="text" name="obs" placeholder="por que o custo apareceu e quem autorizou"></label>
+        <div class="full"><button type="submit" class="btn primary">Lançar custo</button></div>
+      </form>`;
+    body.querySelector('#formOCusto').onsubmit = (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target);
+      addOutroCusto({
+        data: f.get('data'), valor: f.get('valor'), descricao: String(f.get('descricao') || '').trim(),
+        disciplina: f.get('disciplina'), pagador: f.get('pagador'), situacao: f.get('situacao'),
+        comprovante: String(f.get('comprovante') || '').trim(), obs: String(f.get('obs') || '').trim(),
+      });
+      VIEW = recompute(STATE);
+      renderAll();
+      close();
+      toast('Custo lançado em Outros Custos. Ele não entra no contrato nem na medição.');
+    };
+  });
+}
+
+function renderOutrosCustos() {
+  const root = document.getElementById('tab-outros-custos');
+  if (!root) return;
+  root.innerHTML = '';
+  const lista = ocFiltrada();
+  const res = ocResumo();
+  const resFiltro = ocResumo(lista);
+
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  panel.innerHTML = `
+    <div class="panel-header">
+      <div>
+        <h2>Outros Custos — fora do contrato, reembolsáveis</h2>
+        <div class="muted">Despesa que apareceu na execução e o contrato não previa: taxa, serviço extra, material que faltou, frete, locação. Quem tocou a obra pagou na hora e o valor volta por reembolso. Conta à parte: não entra no contrato do empreiteiro, não entra na medição e não altera o peso de nenhuma categoria.</div>
+      </div>
+      <button class="btn primary" id="btnNovoOCusto">+ Novo custo</button>
+    </div>`;
+  panel.querySelector('#btnNovoOCusto').onclick = abrirNovoOutroCusto;
+
+  // Cartões do topo
+  const cards = document.createElement('div');
+  cards.className = 'cards-grid';
+  const cartao = (rot, valor, sub, classe) => `
+    <div class="card ${classe || ''}">
+      <div class="card-label">${rot}</div>
+      <div class="card-value">${money(valor)}</div>
+      <div class="card-sub">${sub}</div>
+    </div>`;
+  cards.innerHTML = cartao('Total fora do contrato', res.total, `${res.qtd} lançamento(s)`, '')
+    + cartao('A reembolsar', res.aReembolsar, 'ainda não voltou para quem pagou', res.aReembolsar > 0.004 ? 'warn' : '')
+    + cartao('Já reembolsado', res.reembolsado, 'valor devolvido a quem pagou', 'good')
+    + cartao('Sem reembolso', res.semReembolso, 'assumido por quem pagou, não volta', '');
+  panel.appendChild(cards);
+
+  // Filtros
+  const filtros = document.createElement('div');
+  filtros.className = 'oc-filtros';
+  const addFiltro = (rot, chave, opcoes) => {
+    const wrap = document.createElement('label');
+    wrap.className = 'filter-control';
+    wrap.innerHTML = `<span class="muted">${rot}</span>`;
+    const sel = selectInput({
+      value: OC_FILTRO[chave], options: opcoes,
+      onSave: (v) => { OC_FILTRO[chave] = v; renderOutrosCustos(); },
+    });
+    wrap.appendChild(sel);
+    filtros.appendChild(wrap);
+  };
+  addFiltro('Situação', 'situacao', ['todas', ...OC_SITUACOES]);
+  addFiltro('Quem pagou', 'pagador', ['todos', ...OC_PAGADORES]);
+  const resumoFiltro = document.createElement('div');
+  resumoFiltro.className = 'muted';
+  resumoFiltro.textContent = `Mostrando ${lista.length} de ${res.qtd} · ${money(resFiltro.total)}`;
+  filtros.appendChild(resumoFiltro);
+  panel.appendChild(filtros);
+
+  // Tabela
+  const wrap = document.createElement('div');
+  wrap.className = 'table-scroll';
+  wrap.innerHTML = `<table class="data oc-tabela"><thead><tr>
+    <th>Data</th><th class="wrap">Descrição</th><th class="wrap">Disciplina</th><th>Quem pagou</th>
+    <th class="num">Valor (R$)</th><th>Situação</th><th>Reembolso em</th><th class="wrap">Comprovante</th>
+    <th class="wrap">Observação</th><th></th>
+  </tr></thead><tbody></tbody>
+  <tfoot><tr><td colspan="4">TOTAL MOSTRADO</td><td class="num">${money(resFiltro.total)}</td><td colspan="5"></td></tr></tfoot></table>`;
+  const tbody = wrap.querySelector('tbody');
+
+  for (const x of lista) {
+    const tr = document.createElement('tr');
+    if (x.situacao === 'REEMBOLSADO') tr.classList.add('row-realizada');
+    else if (x.situacao === 'A REEMBOLSAR') tr.classList.add('row-planejada');
+    tr.appendChild(td(dateInput({ value: x.data, onSave: (v) => { updateOutroCusto(x.id, { data: v }); VIEW = recompute(STATE); renderAll(); } })));
+    const celDesc = td(textInput({ value: x.descricao, wide: true, onSave: (v) => { updateOutroCusto(x.id, { descricao: v }); VIEW = recompute(STATE); renderAll(); } }));
+    celDesc.className = 'oc-desc wrap';
+    tr.appendChild(celDesc);
+    tr.appendChild(td(selectInput({ value: x.disciplina, options: ocDisciplinas(x.disciplina), onSave: (v) => { updateOutroCusto(x.id, { disciplina: v }); renderOutrosCustos(); } })));
+    tr.appendChild(td(selectInput({ value: x.pagador, options: OC_PAGADORES, onSave: (v) => { updateOutroCusto(x.id, { pagador: v }); renderOutrosCustos(); } })));
+    tr.appendChild(td(moneyInput({ value: x.valor, onSave: (v) => { updateOutroCusto(x.id, { valor: v }); VIEW = recompute(STATE); renderAll(); } })));
+    tr.appendChild(td(selectInput({ value: x.situacao, options: OC_SITUACOES, onSave: (v) => { updateOutroCusto(x.id, { situacao: v }); VIEW = recompute(STATE); renderAll(); } })));
+    const celReemb = document.createElement('td');
+    if (x.situacao === 'REEMBOLSADO') {
+      celReemb.appendChild(dateInput({ value: x.dataReembolso, onSave: (v) => { updateOutroCusto(x.id, { dataReembolso: v }); renderOutrosCustos(); } }));
+    } else {
+      celReemb.innerHTML = '<span class="muted">—</span>';
+    }
+    tr.appendChild(celReemb);
+    tr.appendChild(td(textInput({ value: x.comprovante, onSave: (v) => { updateOutroCusto(x.id, { comprovante: v }); renderOutrosCustos(); } })));
+    const celObs = td(textInput({ value: x.obs, wide: true, onSave: (v) => { updateOutroCusto(x.id, { obs: v }); } }));
+    celObs.className = 'oc-obs wrap';
+    tr.appendChild(celObs);
+    const acao = document.createElement('td');
+    const bx = document.createElement('button');
+    bx.className = 'btn small danger';
+    bx.textContent = 'Excluir';
+    bx.onclick = () => removeOutroCusto(x.id);
+    acao.appendChild(bx);
+    tr.appendChild(acao);
+    tbody.appendChild(tr);
+  }
+  if (!lista.length) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td colspan="10" class="muted">${res.qtd ? 'Nenhum custo com esse filtro.' : 'Nenhum custo fora do contrato lançado até aqui. Use "+ Novo custo" para registrar o primeiro.'}</td>`;
+    tbody.appendChild(tr);
+  }
+  panel.appendChild(wrap);
+
+  // Por disciplina: mostra em qual frente de serviço o extra está nascendo.
+  if (res.qtd) {
+    const porDisc = {};
+    for (const x of ocLista()) {
+      const k = x.disciplina || '(sem disciplina)';
+      porDisc[k] = porDisc[k] || { total: 0, aReembolsar: 0, qtd: 0 };
+      porDisc[k].total = round2(porDisc[k].total + (Number(x.valor) || 0));
+      if (x.situacao === 'A REEMBOLSAR') porDisc[k].aReembolsar = round2(porDisc[k].aReembolsar + (Number(x.valor) || 0));
+      porDisc[k].qtd += 1;
+    }
+    const sec = document.createElement('div');
+    sec.className = 'table-scroll';
+    sec.innerHTML = `<h3 class="mov-h3">Onde o custo extra está nascendo</h3>
+      <table class="data"><thead><tr><th class="wrap">Disciplina</th><th class="num">Lançamentos</th><th class="num">Total (R$)</th><th class="num">A reembolsar (R$)</th></tr></thead>
+      <tbody>${Object.entries(porDisc).sort((a, b) => b[1].total - a[1].total).map(([k, v]) => `
+        <tr><td class="wrap">${esc(k)}</td><td class="num">${v.qtd}</td><td class="num">${money(v.total)}</td><td class="num">${money(v.aReembolsar)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>TOTAL</td><td class="num">${res.qtd}</td><td class="num">${money(res.total)}</td><td class="num">${money(res.aReembolsar)}</td></tr></tfoot></table>`;
+    panel.appendChild(sec);
+  }
+
+  root.appendChild(panel);
+}
+
 function irParaAba(tab) {
   const b = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
   if (b) { b.click(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
@@ -17284,6 +17620,24 @@ function gerarApontamentos() {
     add({ id: `cartao-${mk}`, grav: 'apurar', tela: 'detalhamento', titulo: `Cartão ${mesQuinzenaLabel(mk, 1).split(' — ')[0]}: itens do Detalhamento ${money(a)} × coluna Cartão em Contas a Pagar ${money(b)}`,
       onde: 'Detalhamento FC › itens pagos com cartão · Contas a Pagar › coluna Cartão', valores: `diferença ${money(round2(b - a))}`,
       fazer: a === 0 ? 'Não há itens de cartão lançados para esta fatura no Detalhamento FC: lançar os itens ou zerar a coluna Cartão da quinzena.' : 'Conferir os itens da fatura e a coluna Cartão da quinzena; com a sincronização automática ligada a coluna passa a ser a soma dos itens.' });
+  }
+
+  /* 4b. Cartão lançado na 2ª quinzena.
+     A fatura cai na 1ª quinzena, então um valor de cartão na 2ª é sempre
+     lançamento de exceção (fatura fora da data, compra avulsa, estorno,
+     desconto de material a abater). Não é erro, mas fica à vista para o mês
+     fechar com explicação e não virar número órfão na conferência do cartão. */
+  const cartaoNa2a = (VIEW.parcelas || []).filter((p) => {
+    const d = p.vencimento || p.vencPlanejado || '';
+    return d && quinzenaFromDateStr(d) === 2 && Math.abs(Number(p.gastoCartao) || 0) > 0.004;
+  });
+  if (cartaoNa2a.length) {
+    const soma = round2(cartaoNa2a.reduce((a2, p) => a2 + (Number(p.gastoCartao) || 0), 0));
+    add({ id: 'cartao-2a-quinzena', grav: 'info', tela: 'dashboard',
+      titulo: `${cartaoNa2a.length} quinzena(s) com cartão lançado na 2ª quinzena, somando ${money(soma)}`,
+      onde: 'Contas a Pagar › coluna Cartão das quinzenas de 2ª',
+      valores: cartaoNa2a.map((p) => `${p.mesReferenciaLabel || p.label}: ${money(Number(p.gastoCartao) || 0)}`).join(' · '),
+      fazer: 'A fatura normalmente cai na 1ª quinzena. Confirmar o que gerou o valor nesta (fatura fora da data, compra avulsa, estorno ou desconto de material a abater do empreiteiro) e deixar escrito na observação da quinzena, para a conferência do cartão com o Detalhamento FC fechar com explicação.' });
   }
 
   // 5. Itens realizados sem data / aportes sem data / liberações sem data
@@ -17980,7 +18334,7 @@ function renderAjusteEmMassa() {
   for (const c of VIEW.categorias) {
     const tr = document.createElement('tr');
     tr.appendChild(td(`${c.numero}`));
-    tr.appendChild(td(`<span class="wrap">${esc(c.nome)}</span>`));
+    tr.appendChild(tdNomeCategoria(c));
     const ref = { id: c.id, numero: c.numero, emp: Number(c.percAvancoEfetivo) || 0, caixa: Number(c.percCaixaEfetivo) || 0 };
     const tdEmp = document.createElement('td');
     const inpEmp = percentInput({ value: ref.emp, onSave: (v) => { ref.emp = v; } });
