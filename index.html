@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Painel de acompanhamento financeiro de obra residencial no Gran Park Toscana.">
-<meta name="app-version" content="20261224T162519">
+<meta name="app-version" content="20261224T164635">
 <meta name="theme-color" content="#0f2137">
 <meta name="application-name" content="Obra Toscana">
 <link rel="manifest" href="manifest.webmanifest">
@@ -168,12 +168,19 @@
   button.btn-sessao:hover { background: rgba(255,255,255,.18); border-color: var(--accent); }
   button.btn-sessao.ativo { background: var(--accent); border-color: var(--accent); color: #fff; }
 
+  /* Vale para cópias exportadas, que não trazem o cabeçalho do site: sem
+     isso um banner escondido continua ocupando uma faixa vazia na tela. */
+  [hidden]:not([hidden="until-found"]) { display: none !important; }
+
   .modo-banner {
     border-radius: var(--radius); padding: 10px 14px; font-size: 12.5px; font-weight: 600;
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn);
   }
   .modo-banner.local { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+  .modo-banner.nuvem-fora { background: var(--danger-soft, var(--warn-soft)); color: var(--danger); border-color: var(--danger); }
+  .modo-banner.nuvem-fora .nb-sub { font-weight: 500; }
+  .modo-banner.nuvem-fora a { color: inherit; }
   .modo-banner .modo-acao { margin-left: auto; }
 
   .login-form { display: flex; flex-direction: column; gap: 12px; }
@@ -1326,6 +1333,7 @@
 </header>
 
 <main id="app">
+  <div class="modo-banner nuvem-fora" id="nuvemBanner" hidden=""></div>
   <div class="modo-banner" id="modoBanner" hidden=""></div>
   <section id="tab-capa" class="tab-panel"></section>
   <section id="tab-painel" class="tab-panel" hidden=""></section>
@@ -4650,7 +4658,31 @@ function nuvemQuandoPor() {
   return `${NUVEM.atualizadoPor ? `por ${NUVEM.atualizadoPor}` : ''}${hora ? ` em ${hora}` : ''}`.trim();
 }
 
+/* Aviso de tela sem a base de dados da obra.
+   -------------------------------------------------------------------------
+   O arquivo carrega com uma semente de dados embutida e só depois troca pelo
+   que está na nuvem. Quando a nuvem não responde (cópia aberta fora do
+   endereço oficial, uma página que bloqueia a chamada, rede caída), a tela
+   continua mostrando a semente, com cara de número real: foi assim que um
+   avanço de 68,8% apareceu como 28,8% e a obra pareceu atrasada. O aviso
+   existe para ninguém ler dado de exemplo como se fosse medição. */
+const ENDERECO_OFICIAL = 'https://rsengenharia64.github.io/liberacao-caixa-toscana/';
+
+function renderNuvemBanner() {
+  const el = document.getElementById('nuvemBanner');
+  if (!el) return;
+  const fora = NUVEM.habilitada && !NUVEM.conectada && !!NUVEM.erro;
+  el.hidden = !fora;
+  if (!fora) { el.innerHTML = ''; return; }
+  const motivo = NUVEM.erro === 'rede'
+    ? 'Esta tela não está conseguindo falar com a base de dados da obra.'
+    : `Esta tela não carregou a base de dados da obra (${esc(String(NUVEM.erro))}).`;
+  el.innerHTML = `<span>${motivo} Os números abaixo são os <strong>dados de exemplo embutidos no arquivo</strong>, não os lançamentos reais.</span>
+    <span class="nb-sub">Para ver a obra como ela está, abra o painel pelo endereço oficial: <a href="${ENDERECO_OFICIAL}" target="_blank" rel="noopener">${ENDERECO_OFICIAL}</a></span>`;
+}
+
 function nuvemAtualizarChip() {
+  renderNuvemBanner();
   const chip = document.getElementById('statusChip');
   if (!chip) return;
   if (NUVEM.conectada) chip.title = `Nuvem: versão ${NUVEM.versao} · atualiza em tempo real`;
